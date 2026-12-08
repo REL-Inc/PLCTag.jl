@@ -94,3 +94,22 @@ tag[] = 42
 tag = nothing
 GC.gc()
 ```
+
+### Strings
+
+A default Logix `STRING` holds 82 ASCII characters: a 4-byte length, the
+characters, and padding — 88 bytes in total. The capacity is stated once, when the
+ref is created; `82` is the default.
+
+```julia
+str = PLCRef{String}(plc, "some_string")
+
+str[]                 # -> String
+str[] = "hello"       # sets length + characters, writes, and flushes
+```
+
+Writing text longer than the capacity raises an error from the underlying library
+(`PLCTAG_ERR_TOO_LARGE`) rather than truncating.
+
+Verified against libplctag's `ab_server` with libplctag 2.3.5. Not yet exercised
+on a physical PLC.

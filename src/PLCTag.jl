@@ -43,10 +43,12 @@ module PLCTag
 		tag::Ref{Int32}
 		count::Int
 		
-		function PLCRef{T}(plc::PLC, tagName::String, count::Int = 1; timeout::Int = 1000) where {T}
-			isprimitivetype(T) || error("Unable to create a PLCRef for anything other than primitive types")
+		function PLCRef{T}(plc::PLC, tagName::String, count::Int = 1; elem_size::Union{Nothing, Int} = nothing, timeout::Int = 1000) where {T}
+			(isprimitivetype(T) || T === String) || error("Unable to create a PLCRef for anything other than primitive types and String")
 			
-			path = plcpath(plc, tagName, sizeof(T), count)
+			size = elem_size === nothing ? sizeof(T) : elem_size
+			T === String && elem_size === nothing && error("String refs need a capacity: PLCRef{String}(plc, tagName; strsize = …)")
+			path = plcpath(plc, tagName, size, count)
 			
 			tag = plc_tag_create(path, timeout)
 			tag <= 0 && error("Unable to create tag `$(tagName)` of type `$(T)` and count $(count): $(unsafe_string(plc_tag_decode_error(tag)))")
@@ -133,6 +135,23 @@ module PLCTag
 	function Base.Vector{T}(plc::PLC, tagName::String, count::Int) where {T<:PLCPrimitives}
 		ref = PLCRef{T}(plc, tagName, count)
 		return T[ref[i] for i in 1:length(ref)]
+	end
+	
+	PLCRef{String}(plc::PLC, tagName::String; strsize::Int = 82, count::Int = 1, timeout::Int = 1000) =
+		PLCRef{String}(plc, tagName, count; elem_size = 4 + 4*ceil(Int, strsize/4), timeout = timeout)
+	
+	function plcget(::Type{String}, tag::Int32, ind::Int)
+		off = ind - 1
+		len = plc_tag_get_string_length(tag, Cint(off))
+		len < 0 && error("Unable to read string length: $(unsafe_string(plc_tag_decode_error(len)))")
+		buf = Vector{UInt8}(undef, Int(len) + 1)
+		code = plc_tag_get_string(tag, Cint(off), pointer(buf), Cint(length(buf)))
+		code == c"PLCTAG_STATUS_OK" || error("Unable to read string: $(unsafe_string(plc_tag_decode_error(code)))")
+		return unsafe_string(pointer(buf))
+	end
+	plcset(::Type{String}, tag::Int32, ind::Int, val::String) = begin
+		code = plc_tag_set_string(tag, ind - 1, val)
+		code == c"PLCTAG_STATUS_OK" || error("Unable to set string: $(unsafe_string(plc_tag_decode_error(code)))")
 	end
 	
 	function Base.String(plc::PLC, tagName::String)
